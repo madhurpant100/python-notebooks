@@ -24,24 +24,35 @@ warnings.filterwarnings('ignore')
 
 def parse_transcript_json(transcript_text):
     """
-    Parse the JSON transcript structure and extract clean text
+    Parse the transcript and extract clean text
+    Handles both JSON format and plain text format
     """
+    if pd.isna(transcript_text) or transcript_text == '':
+        return ''
+    
+    # Convert to string if not already
+    transcript_text = str(transcript_text)
+    
     try:
-        # Parse JSON
+        # Try to parse as JSON first
         transcript_items = json.loads(transcript_text)
         
-        # Extract all text segments
-        full_text = []
-        for item in transcript_items:
-            if 'text' in item:
-                text = item['text'].strip()
-                # Clean up excessive filler words
-                text = re.sub(r'\b(um|uh|like|you know)\b', '', text, flags=re.IGNORECASE)
-                text = re.sub(r'\s+', ' ', text).strip()
-                full_text.append(text)
+        # If it's a list of dictionaries with 'text' field
+        if isinstance(transcript_items, list):
+            full_text = []
+            for item in transcript_items:
+                if isinstance(item, dict) and 'text' in item:
+                    text = item['text'].strip()
+                    full_text.append(text)
+            
+            if full_text:
+                return ' '.join(full_text)
         
-        return ' '.join(full_text)
-    except:
+        # If JSON parsing worked but structure is different, return as is
+        return transcript_text
+    
+    except (json.JSONDecodeError, TypeError):
+        # Not JSON, it's already plain text - return as is
         return transcript_text
 
 # Load your data
@@ -57,16 +68,24 @@ def parse_transcript_json(transcript_text):
 
 def clean_text(text):
     """
-    Additional text cleaning
+    Additional text cleaning - removes filler words and normalizes text
     """
-    # Convert to lowercase
-    text = text.lower()
+    if pd.isna(text) or text == '':
+        return ''
     
-    # Remove special characters but keep important punctuation
-    text = re.sub(r'[^\w\s\.\,\?\!]', '', text)
+    text = str(text)
+    
+    # Clean up excessive filler words
+    text = re.sub(r'\b(um|uh|like|you know|i mean)\b', '', text, flags=re.IGNORECASE)
     
     # Remove extra whitespace
     text = re.sub(r'\s+', ' ', text).strip()
+    
+    # Convert to lowercase for analysis
+    text = text.lower()
+    
+    # Remove special characters but keep important punctuation
+    text = re.sub(r'[^\w\s\.\,\?\!\-\']', '', text)
     
     return text
 
@@ -342,9 +361,16 @@ def extract_objections(df):
 # Load your data
 df = pd.read_csv('your_fifa_data.csv')
 
-# Clean and parse transcripts
-df['clean_text'] = df['transcript'].apply(parse_transcript_json)
-df['clean_text'] = df['clean_text'].apply(clean_text)
+# CORRECTED APPROACH - Simple two-step cleaning:
+# Step 1: Parse/extract text (handles JSON if present, otherwise keeps as is)
+df['parsed_text'] = df['transcript'].apply(parse_transcript_json)
+
+# Step 2: Clean the text (remove fillers, normalize)
+df['clean_text'] = df['parsed_text'].apply(clean_text)
+
+# Check if it worked
+print(df['clean_text'].head())
+print(f"\nAverage text length: {df['clean_text'].str.len().mean():.0f} characters")
 
 # Run analysis
 results_df = analyze_transcripts(df)
