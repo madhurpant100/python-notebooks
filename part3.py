@@ -646,5 +646,397 @@ if 'market' in results_df.columns:
         print(f"   • Top 5 markets by discussion volume:")
         top_markets = results_df['market'].value_counts().head(5)
         for market, count in top_markets.items():
-            print(f"     - {market}: {count} calls
+            print(f"     - {market}: {count} calls")
+    else:
+        print(f"   ⚠️  WARNING: All markets showing as 'Unknown' - check source data column names")
+
+print("\n" + "="*80)
+print("✅ Analysis complete! Generated outputs:")
+print("   • fifa_worldcup_executive_summary.png")
+print("   • fifa_worldcup_objections_analysis.png")
+print("   • fifa_worldcup_strategy_analysis.png")
+print("   • 4 CSV files with detailed data")
+print("="*80)
 """
+
+# ============================================================================
+# ADDITIONAL HELPER FUNCTIONS FOR DOCUMENT CREATION
+# ============================================================================
+
+def generate_top_objection_quotes(objections_df, n=10):
+    """
+    Generate a formatted table of top objection quotes for the report
+    """
+    if len(objections_df) == 0:
+        return "No objections detected in the dataset."
+    
+    # Group by objection phrase and get sample contexts
+    top_objections = objections_df.groupby('objection_phrase').agg({
+        'objection_context': 'first',
+        'call_id': 'count'
+    }).rename(columns={'call_id': 'frequency'}).sort_values('frequency', ascending=False).head(n)
+    
+    output = []
+    output.append("\n" + "="*80)
+    output.append("TOP PARTNER OBJECTIONS & CONCERNS")
+    output.append("="*80 + "\n")
+    
+    for i, (phrase, row) in enumerate(top_objections.iterrows(), 1):
+        output.append(f"{i}. OBJECTION THEME: '{phrase}'")
+        output.append(f"   Frequency: {row['frequency']} mentions")
+        output.append(f"   Sample context: \"{row['objection_context'][:300]}...\"")
+        output.append("")
+    
+    return "\n".join(output)
+
+def generate_strategy_summary(strategy_df):
+    """
+    Generate formatted strategy insights for the report
+    """
+    if len(strategy_df) == 0:
+        return "No strategy discussions detected in the dataset."
+    
+    output = []
+    output.append("\n" + "="*80)
+    output.append("RATE & AVAILABILITY STRATEGY INSIGHTS")
+    output.append("="*80 + "\n")
+    
+    output.append(f"Total calls with strategy discussions: {len(strategy_df)}\n")
+    
+    # Rate strategy examples
+    rate_examples = strategy_df[strategy_df['sample_rate_context'] != ''].head(3)
+    if len(rate_examples) > 0:
+        output.append("RATE STRATEGY EXAMPLES:")
+        for i, row in enumerate(rate_examples.iterrows(), 1):
+            idx, data = row
+            output.append(f"\n{i}. Market: {data['market']}")
+            output.append(f"   Context: \"{data['sample_rate_context'][:250]}...\"")
+    
+    # Availability strategy examples
+    output.append("\n")
+    avail_examples = strategy_df[strategy_df['sample_avail_context'] != ''].head(3)
+    if len(avail_examples) > 0:
+        output.append("AVAILABILITY STRATEGY EXAMPLES:")
+        for i, row in enumerate(avail_examples.iterrows(), 1):
+            idx, data = row
+            output.append(f"\n{i}. Market: {data['market']}")
+            output.append(f"   Context: \"{data['sample_avail_context'][:250]}...\"")
+    
+    return "\n".join(output)
+
+def generate_incentive_summary(incentive_df):
+    """
+    Generate formatted incentive reaction insights
+    """
+    if len(incentive_df) == 0:
+        return "No availability incentive discussions detected in the dataset."
+    
+    output = []
+    output.append("\n" + "="*80)
+    output.append("AVAILABILITY INCENTIVE REACTIONS")
+    output.append("="*80 + "\n")
+    
+    # Sentiment breakdown
+    sentiment_counts = incentive_df['sentiment'].value_counts()
+    output.append(f"Total incentive discussions: {len(incentive_df)}")
+    output.append(f"\nSentiment Distribution:")
+    for sentiment, count in sentiment_counts.items():
+        pct = count / len(incentive_df) * 100
+        output.append(f"  • {sentiment.title()}: {count} ({pct:.1f}%)")
+    
+    output.append(f"\nAverage sentiment polarity: {incentive_df['polarity'].mean():.2f}")
+    
+    # Examples by sentiment
+    output.append("\n\nPOSITIVE REACTIONS:")
+    positive_samples = incentive_df[incentive_df['sentiment'] == 'positive'].head(2)
+    for i, row in enumerate(positive_samples.iterrows(), 1):
+        idx, data = row
+        output.append(f"\n{i}. Market: {data['market']}")
+        output.append(f"   Context: \"{data['context'][:200]}...\"")
+    
+    output.append("\n\nNEGATIVE REACTIONS:")
+    negative_samples = incentive_df[incentive_df['sentiment'] == 'negative'].head(2)
+    for i, row in enumerate(negative_samples.iterrows(), 1):
+        idx, data = row
+        output.append(f"\n{i}. Market: {data['market']}")
+        output.append(f"   Context: \"{data['context'][:200]}...\"")
+    
+    return "\n".join(output)
+
+def create_market_comparison_chart(results_df):
+    """
+    Create a market comparison visualization
+    """
+    if 'market' not in results_df.columns or results_df['market'].nunique() <= 1:
+        print("Market comparison not available - insufficient market data")
+        return
+    
+    # Get top 15 markets
+    top_markets = results_df['market'].value_counts().head(15)
+    
+    # Create sentiment breakdown by market
+    market_sentiment = results_df[results_df['market'].isin(top_markets.index)].groupby(
+        ['market', 'sentiment']
+    ).size().unstack(fill_value=0)
+    
+    # Reorder by total volume
+    market_sentiment['total'] = market_sentiment.sum(axis=1)
+    market_sentiment = market_sentiment.sort_values('total', ascending=True).drop('total', axis=1)
+    
+    fig, ax = plt.subplots(figsize=(14, 8))
+    
+    # Stacked horizontal bar chart
+    market_sentiment.plot(
+        kind='barh', 
+        stacked=True, 
+        ax=ax,
+        color={'positive': EXPEDIA_YELLOW, 'neutral': '#87CEEB', 'negative': '#F08080'}
+    )
+    
+    ax.set_xlabel('Number of Calls', fontweight='bold', fontsize=12)
+    ax.set_ylabel('Market', fontweight='bold', fontsize=12)
+    ax.set_title('FIFA/World Cup Discussion Volume & Sentiment by Market', 
+                 fontweight='bold', fontsize=14, color=EXPEDIA_BLUE, pad=20)
+    ax.legend(title='Sentiment', title_fontsize=11, fontsize=10)
+    ax.grid(axis='x', alpha=0.3)
+    
+    plt.tight_layout()
+    plt.savefig('fifa_worldcup_market_comparison.png', dpi=300, bbox_inches='tight')
+    plt.show()
+    
+    print("✓ Market comparison chart saved")
+
+def create_word_cloud_analysis(results_df):
+    """
+    Create word clouds for different themes (optional - requires wordcloud package)
+    """
+    try:
+        from wordcloud import WordCloud
+        
+        # Combine all FIFA context text
+        all_text = ' '.join(results_df['fifa_text_sample'].dropna())
+        
+        # Create word cloud
+        wordcloud = WordCloud(
+            width=1200, 
+            height=600,
+            background_color='white',
+            colormap='YlGnBu',
+            max_words=100,
+            relative_scaling=0.5,
+            min_font_size=10
+        ).generate(all_text)
+        
+        plt.figure(figsize=(16, 8))
+        plt.imshow(wordcloud, interpolation='bilinear')
+        plt.axis('off')
+        plt.title('FIFA World Cup Discussion - Key Terms', 
+                  fontsize=16, fontweight='bold', color=EXPEDIA_BLUE, pad=20)
+        plt.tight_layout()
+        plt.savefig('fifa_worldcup_wordcloud.png', dpi=300, bbox_inches='tight')
+        plt.show()
+        
+        print("✓ Word cloud generated")
+    except ImportError:
+        print("⚠️  WordCloud package not installed - skipping word cloud generation")
+        print("   Install with: pip install wordcloud")
+
+def generate_recommendations(results_df, objections_df, strategy_df, incentive_df):
+    """
+    Generate data-driven recommendations based on analysis
+    """
+    output = []
+    output.append("\n" + "="*80)
+    output.append("RECOMMENDATIONS FOR MARKET MANAGERS")
+    output.append("="*80 + "\n")
+    
+    # Recommendation 1: Based on objections
+    if len(objections_df) > 0:
+        top_objection = objections_df['objection_phrase'].value_counts().index[0]
+        objection_count = objections_df['objection_phrase'].value_counts().iloc[0]
+        
+        output.append("1. ADDRESS TOP OBJECTION THEME")
+        output.append(f"   Issue: '{top_objection}' mentioned {objection_count} times")
+        output.append("   Recommendation: Develop talking points and enablement materials")
+        output.append("   specifically addressing this concern.\n")
+    
+    # Recommendation 2: Based on sentiment
+    if len(results_df) > 0:
+        negative_pct = (results_df['sentiment'] == 'negative').sum() / len(results_df) * 100
+        if negative_pct > 30:
+            output.append("2. HIGH NEGATIVE SENTIMENT DETECTED")
+            output.append(f"   Issue: {negative_pct:.1f}% of FIFA discussions have negative sentiment")
+            output.append("   Recommendation: Review partner pain points and adjust pitch strategy")
+            output.append("   to address concerns proactively.\n")
+    
+    # Recommendation 3: Based on incentive reactions
+    if len(incentive_df) > 0:
+        positive_incentive = (incentive_df['sentiment'] == 'positive').sum()
+        negative_incentive = (incentive_df['sentiment'] == 'negative').sum()
+        
+        if negative_incentive > positive_incentive:
+            output.append("3. AVAILABILITY INCENTIVE NEEDS REFINEMENT")
+            output.append(f"   Issue: More negative ({negative_incentive}) than positive ({positive_incentive}) reactions")
+            output.append("   Recommendation: Review incentive structure and pitch approach.")
+            output.append("   Consider A/B testing different incentive offers.\n")
+        else:
+            output.append("3. LEVERAGE POSITIVE INCENTIVE RECEPTION")
+            output.append(f"   Insight: Incentive receiving mostly positive reactions ({positive_incentive} vs {negative_incentive})")
+            output.append("   Recommendation: Scale up incentive pitching to more partners.\n")
+    
+    # Recommendation 4: Based on strategy discussions
+    if len(strategy_df) > 0:
+        reasoning_rate = strategy_df['reasoning_mentions'].sum() / len(strategy_df)
+        if reasoning_rate < 0.3:
+            output.append("4. STRENGTHEN STRATEGIC CONVERSATIONS")
+            output.append(f"   Issue: Only {reasoning_rate*100:.1f}% of strategy discussions include reasoning")
+            output.append("   Recommendation: Train MMs to ask 'why' questions and understand")
+            output.append("   partner decision-making processes more deeply.\n")
+    
+    # Recommendation 5: Market-specific
+    if 'market' in results_df.columns and results_df['market'].nunique() > 1:
+        market_objections = objections_df.groupby('market').size().sort_values(ascending=False)
+        if len(market_objections) > 0:
+            top_problem_market = market_objections.index[0]
+            output.append("5. PRIORITIZE HIGH-OBJECTION MARKETS")
+            output.append(f"   Issue: {top_problem_market} has highest objection rate")
+            output.append("   Recommendation: Conduct focused training or market-specific")
+            output.append("   strategy sessions for this region.\n")
+    
+    return "\n".join(output)
+
+def save_complete_report(results_df, objections_df, strategy_df, incentive_df, filename='FIFA_WorldCup_Analysis_Report.txt'):
+    """
+    Save a complete text report with all insights
+    """
+    with open(filename, 'w', encoding='utf-8') as f:
+        f.write("="*80 + "\n")
+        f.write("FIFA WORLD CUP 2026 - PARTNER INSIGHTS ANALYSIS\n")
+        f.write("Expedia Group - Insights Team\n")
+        f.write("="*80 + "\n\n")
+        
+        # Executive Summary
+        f.write("EXECUTIVE SUMMARY\n")
+        f.write("-"*80 + "\n")
+        f.write(f"Total calls analyzed: {len(results_df):,}\n")
+        f.write(f"Analysis period: [Add your date range]\n\n")
+        
+        # Key Findings
+        f.write(generate_top_objection_quotes(objections_df))
+        f.write("\n\n")
+        f.write(generate_strategy_summary(strategy_df))
+        f.write("\n\n")
+        f.write(generate_incentive_summary(incentive_df))
+        f.write("\n\n")
+        f.write(generate_recommendations(results_df, objections_df, strategy_df, incentive_df))
+        
+    print(f"✓ Complete report saved to {filename}")
+
+# ============================================================================
+# MASTER FUNCTION - RUN EVERYTHING
+# ============================================================================
+
+def run_complete_fifa_analysis(df, market_column='market'):
+    """
+    Master function to run the complete analysis pipeline
+    
+    Parameters:
+    -----------
+    df : DataFrame
+        Your dataframe with transcript column
+    market_column : str
+        Name of the market column in your dataframe (default: 'market')
+    """
+    
+    print("\n" + "="*80)
+    print("FIFA WORLD CUP 2026 - COMPLETE ANALYSIS PIPELINE")
+    print("="*80 + "\n")
+    
+    # Step 1: Data Cleaning
+    print("STEP 1: Cleaning and parsing transcripts...")
+    df['parsed_text'] = df['transcript'].apply(parse_transcript_json)
+    df['clean_text'] = df['parsed_text'].apply(clean_text)
+    print(f"✓ Processed {len(df):,} transcripts")
+    print(f"  Average text length: {df['clean_text'].str.len().mean():.0f} characters\n")
+    
+    # Step 2: Main Analysis
+    print("STEP 2: Analyzing FIFA/World Cup mentions...")
+    results_df = analyze_transcripts(df)
+    print(f"✓ Found {len(results_df):,} calls with FIFA/World Cup discussions")
+    print(f"  Coverage: {len(results_df)/len(df)*100:.1f}% of total calls\n")
+    
+    # Step 3: Extract Insights
+    print("STEP 3: Extracting detailed insights...")
+    objections_df = extract_objections(df)
+    print(f"✓ Extracted {len(objections_df):,} objection mentions")
+    
+    strategy_df = extract_rate_and_availability_strategy(df)
+    print(f"✓ Found {len(strategy_df):,} strategy discussions")
+    
+    incentive_df = extract_incentive_reactions(df)
+    print(f"✓ Identified {len(incentive_df):,} incentive-related conversations\n")
+    
+    # Step 4: Create Visualizations
+    print("STEP 4: Generating visualizations with Expedia branding...")
+    create_executive_summary_charts(results_df, objections_df, strategy_df, incentive_df)
+    create_market_comparison_chart(results_df)
+    # Uncomment if you have wordcloud installed:
+    # create_word_cloud_analysis(results_df)
+    print("✓ All visualizations created\n")
+    
+    
+    # Step 6: Generate Report
+    print("STEP 6: Generating comprehensive report...")
+    save_complete_report(results_df, objections_df, strategy_df, incentive_df)
+    print("✓ Text report generated\n")
+    
+    # Step 7: Print Executive Summary
+    print("\n" + "="*80)
+    print("EXECUTIVE SUMMARY")
+    print("="*80)
+    print(f"\n📊 DATASET OVERVIEW")
+    print(f"   • Total calls: {len(df):,}")
+    print(f"   • FIFA/World Cup mentions: {len(results_df):,} ({len(results_df)/len(df)*100:.1f}%)")
+    
+    print(f"\n🎯 KEY THEMES")
+    theme_cols = ['availability', 'availability_incentive', 'rates', 'demand', 
+                  'strategy', 'objections', 'reasoning']
+    for theme, count in results_df[theme_cols].sum().sort_values(ascending=False).items():
+        print(f"   • {theme.replace('_', ' ').title()}: {int(count)} mentions")
+    
+    print(f"\n😊 SENTIMENT")
+    for sentiment, pct in (results_df['sentiment'].value_counts(normalize=True) * 100).items():
+        print(f"   • {sentiment.title()}: {pct:.1f}%")
+    
+    if len(objections_df) > 0:
+        print(f"\n🚫 TOP OBJECTIONS")
+        for phrase, count in objections_df['objection_phrase'].value_counts().head(3).items():
+            print(f"   • '{phrase}': {count} times")
+    
+    if len(incentive_df) > 0:
+        print(f"\n💰 INCENTIVE REACTIONS")
+        for sentiment, count in incentive_df['sentiment'].value_counts().items():
+            print(f"   • {sentiment.title()}: {count} reactions")
+    
+    print("\n" + "="*80)
+    print("✅ ANALYSIS COMPLETE!")
+    print("="*80)
+    print("\nGenerated files:")
+    print("  📊 fifa_worldcup_executive_summary.png")
+    print("  📊 fifa_worldcup_objections_analysis.png")
+    print("  📊 fifa_worldcup_strategy_analysis.png")
+    print("  📊 fifa_worldcup_market_comparison.png")
+    print("  📄 FIFA_WorldCup_Analysis_Report.txt")
+    print("  📁 4 CSV files with detailed data")
+    print("\n" + "="*80 + "\n")
+    
+    return results_df, objections_df, strategy_df, incentive_df
+
+
+# ============================================================================
+# SIMPLE USAGE - JUST CALL THIS ONE FUNCTION!
+# ============================================================================
+
+# Example:
+# df = pd.read_csv('your_data.csv')
+# results_df, objections_df, strategy_df, incentive_df = run_complete_fifa_analysis(df)
