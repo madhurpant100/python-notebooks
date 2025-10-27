@@ -1,3 +1,347 @@
+def run_complete_fifa_analysis(df):
+    """
+    Master function - run complete analysis
+    """
+    
+    print("\n" + "="*90)
+    print("FIFA WORLD CUP 2026 - COMPREHENSIVE ANALYSIS")
+    print("="*90 + "\n")
+    
+    # Step 1: Clean data
+    print("Step 1: Cleaning and parsing transcripts...")
+    df['parsed_text'] = df['transcript'].apply(parse_transcript_json)
+    df['clean_text'] = df['parsed_text'].apply(clean_text)
+    print(f"✓ Processed {len(df):,} transcripts\n")
+    
+    # Step 2: Run analysis
+    print("Step 2: Analyzing FIFA/World Cup mentions (7-sentence context window)...")
+    results_df = analyze_transcripts(df)
+    print(f"✓ Found {len(results_df):,} calls with FIFA/World Cup discussions")
+    print(f"  Average context length: {results_df['fifa_context_length'].mean():.0f} characters\n")
+    
+    # Verify FIFA content
+    has_fifa = results_df['fifa_text_sample'].str.contains('fifa|world cup|worldcup', case=False, regex=True)
+    print(f"  Verification: {has_fifa.sum()}/{len(results_df)} samples contain FIFA/World Cup keywords")
+    if has_fifa.sum() < len(results_df):
+        print(f"  ⚠️  {len(results_df) - has_fifa.sum()} samples may need review\n")
+    else:
+        print("  ✓ All samples verified!\n")
+    
+    # Step 3: Extract insights
+    print("Step 3: Extracting detailed insights...")
+    objections_df = extract_objections(df)
+    print(f"✓ Extracted {len(objections_df):,} objection mentions")
+    
+    strategy_df = extract_rate_and_availability_strategy(df)
+    print(f"✓ Found {len(strategy_df):,} strategy discussions")
+    
+    incentive_df = extract_incentive_reactions(df)
+    print(f"✓ Identified {len(incentive_df):,} incentive-related conversations\n")
+    
+    # Step 4: Topic Modeling
+    print("Step 4: Running topic modeling...")
+    topics = None
+    if len(results_df) >= 10:
+        topics, lda_model, vectorizer = perform_topic_modeling(results_df, n_topics=min(5, len(results_df)//3))
+    else:
+        print(f"⚠️  Need at least 10 documents for topic modeling (have {len(results_df)})\n")
+    
+    # Step 5: Visualizations
+    print("Step 5: Generating visualizations...")
+    create_executive_summary_charts(results_df, objections_df, strategy_df, incentive_df)
+    
+    if len(objections_df) > 0:
+        create_objections_chart(objections_df)
+    
+    if len(strategy_df) > 0:
+        create_strategy_chart(strategy_df)
+    
+    if len(incentive_df) > 0:
+        create_incentive_chart(incentive_df)
+    
+    if results_df['market'].nunique() > 1:
+        create_market_comparison_chart(results_df)
+    
+    print("✓ All visualizations generated\n")
+    
+    # Step 6: Detailed Report
+    print("Step 6: Generating detailed insights report...")
+    generate_detailed_insights_report(results_df, objections_df, strategy_df, incentive_df)
+    
+    # Step 7: Summary Statistics
+    print("\n" + "="*90)
+    print("EXECUTIVE SUMMARY")
+    print("="*90)
+    print(f"\n📊 DATASET OVERVIEW")
+    print(f"   • Total calls with FIFA/World Cup: {len(results_df):,}")
+    print(f"   • Average discussion length: {results_df['fifa_context_length'].mean():.0f} characters")
+    
+    print(f"\n🎯 KEY THEMES (Total Mentions)")
+    theme_cols = ['availability', 'availability_incentive', 'rates', 'demand', 'strategy', 'objections', 'reasoning']
+    for theme, count in results_df[theme_cols].sum().sort_values(ascending=False).items():
+        print(f"   • {theme.replace('_', ' ').title()}: {int(count)}")
+    
+    print(f"\n😊 SENTIMENT BREAKDOWN")
+    for sentiment, pct in (results_df['sentiment'].value_counts(normalize=True) * 100).items():
+        print(f"   • {sentiment.title()}: {pct:.1f}%")
+    
+    print(f"\n🚫 OBJECTIONS")
+    if len(objections_df) > 0:
+        print(f"   • Total objection instances: {len(objections_df)}")
+        print(f"   • Objection rate: {objections_df['call_id'].nunique() / len(results_df) * 100:.1f}%")
+        print(f"   • Top objection: '{objections_df['objection_phrase'].value_counts().index[0]}'")
+    else:
+        print(f"   • No objections detected")
+    
+    print(f"\n💰 AVAILABILITY INCENTIVE")
+    if len(incentive_df) > 0:
+        print(f"   • Discussions: {len(incentive_df)}")
+        print(f"   • Positive reactions: {(incentive_df['sentiment'] == 'positive').sum()} ({(incentive_df['sentiment'] == 'positive').sum()/len(incentive_df)*100:.1f}%)")
+        print(f"   • Negative reactions: {(incentive_df['sentiment'] == 'negative').sum()} ({(incentive_df['sentiment'] == 'negative').sum()/len(incentive_df)*100:.1f}%)")
+        print(f"   • Average sentiment: {incentive_df['polarity'].mean():.3f}")
+    else:
+        print(f"   • No incentive discussions detected")
+    
+    print(f"\n📈 STRATEGY DISCUSSIONS")
+    if len(strategy_df) > 0:
+        print(f"   • Total discussions: {len(strategy_df)}")
+        print(f"   • Rate strategy mentions: {strategy_df['rate_mentions'].sum()}")
+        print(f"   • Availability strategy mentions: {strategy_df['availability_mentions'].sum()}")
+        print(f"   • With reasoning: {(strategy_df['reasoning_mentions'] > 0).sum()}")
+    else:
+        print(f"   • No strategy discussions detected")
+    
+    print(f"\n📍 TOP 5 MARKETS")
+    if results_df['market'].nunique() > 1:
+        for i, (market, count) in enumerate(results_df['market'].value_counts().head(5).items(), 1):
+            print(f"   {i}. {market}: {count} calls")
+    else:
+        print(f"   • Market data unavailable")
+    
+    print("\n" + "="*90)
+    print("✅ Analysis complete! All results ready for your report.")
+    print("="*90 + "\n")
+    
+    return results_df, objections_df, strategy_df, incentive_df
+
+# ============================================================================
+# ADDITIONAL UTILITY FUNCTIONS
+# ============================================================================
+
+def export_key_quotes(results_df, objections_df, strategy_df, incentive_df, n=10):
+    """
+    Export key quotes for each category - useful for report writing
+    """
+    print("\n" + "="*90)
+    print("KEY QUOTES FOR REPORT")
+    print("="*90 + "\n")
+    
+    print("="*90)
+    print("OBJECTION QUOTES")
+    print("="*90)
+    if len(objections_df) > 0:
+        for i, (idx, row) in enumerate(objections_df.head(n).iterrows(), 1):
+            print(f"\n{i}. [{row['market']}] Objection Type: '{row['objection_phrase']}'")
+            print(f"   Quote: \"{row['objection_context'][:300]}...\"")
+    else:
+        print("No objections found")
+    
+    print("\n\n" + "="*90)
+    print("RATE STRATEGY QUOTES")
+    print("="*90)
+    if len(strategy_df) > 0:
+        rate_quotes = strategy_df[strategy_df['sample_rate_context'] != ''].head(n)
+        for i, (idx, row) in enumerate(rate_quotes.iterrows(), 1):
+            print(f"\n{i}. [{row['market']}] Rate Strategy")
+            print(f"   Quote: \"{row['sample_rate_context'][:300]}...\"")
+    else:
+        print("No rate strategy discussions found")
+    
+    print("\n\n" + "="*90)
+    print("AVAILABILITY STRATEGY QUOTES")
+    print("="*90)
+    if len(strategy_df) > 0:
+        avail_quotes = strategy_df[strategy_df['sample_avail_context'] != ''].head(n)
+        for i, (idx, row) in enumerate(avail_quotes.iterrows(), 1):
+            print(f"\n{i}. [{row['market']}] Availability Strategy")
+            print(f"   Quote: \"{row['sample_avail_context'][:300]}...\"")
+    else:
+        print("No availability strategy discussions found")
+    
+    print("\n\n" + "="*90)
+    print("INCENTIVE REACTION QUOTES")
+    print("="*90)
+    if len(incentive_df) > 0:
+        # Positive reactions
+        print("\nPOSITIVE REACTIONS:")
+        positive = incentive_df[incentive_df['sentiment'] == 'positive'].head(5)
+        for i, (idx, row) in enumerate(positive.iterrows(), 1):
+            print(f"\n{i}. [{row['market']}] Sentiment: {row['polarity']:.2f}")
+            print(f"   Quote: \"{row['context'][:300]}...\"")
+        
+        # Negative reactions
+        negative = incentive_df[incentive_df['sentiment'] == 'negative'].head(5)
+        if len(negative) > 0:
+            print("\n\nNEGATIVE REACTIONS:")
+            for i, (idx, row) in enumerate(negative.iterrows(), 1):
+                print(f"\n{i}. [{row['market']}] Sentiment: {row['polarity']:.2f}")
+                print(f"   Quote: \"{row['context'][:300]}...\"")
+    else:
+        print("No incentive discussions found")
+    
+    print("\n" + "="*90 + "\n")
+
+def get_market_specific_insights(results_df, objections_df, strategy_df, market_name):
+    """
+    Get detailed insights for a specific market
+    """
+    print("\n" + "="*90)
+    print(f"MARKET-SPECIFIC INSIGHTS: {market_name}")
+    print("="*90 + "\n")
+    
+    market_data = results_df[results_df['market'] == market_name]
+    
+    if len(market_data) == 0:
+        print(f"No data found for market: {market_name}")
+        return
+    
+    print(f"Total FIFA discussions: {len(market_data)}")
+    print(f"Average sentiment: {market_data['polarity'].mean():.3f}")
+    print(f"Sentiment distribution:")
+    for sentiment, count in market_data['sentiment'].value_counts().items():
+        pct = count / len(market_data) * 100
+        print(f"  • {sentiment.title()}: {count} ({pct:.1f}%)")
+    
+    print(f"\nKey themes:")
+    theme_cols = ['availability', 'availability_incentive', 'rates', 'demand', 'strategy', 'objections']
+    for theme, count in market_data[theme_cols].sum().sort_values(ascending=False).items():
+        if count > 0:
+            print(f"  • {theme.replace('_', ' ').title()}: {int(count)}")
+    
+    market_objections = objections_df[objections_df['market'] == market_name]
+    if len(market_objections) > 0:
+        print(f"\nObjections in this market: {len(market_objections)}")
+        print("Top objection types:")
+        for phrase, count in market_objections['objection_phrase'].value_counts().head(3).items():
+            print(f"  • '{phrase}': {count}")
+    
+    market_strategy = strategy_df[strategy_df['market'] == market_name]
+    if len(market_strategy) > 0:
+        print(f"\nStrategy discussions: {len(market_strategy)}")
+        print(f"  Rate mentions: {market_strategy['rate_mentions'].sum()}")
+        print(f"  Availability mentions: {market_strategy['availability_mentions'].sum()}")
+    
+    print("\n" + "="*90 + "\n")
+
+def compare_markets(results_df, market1, market2):
+    """
+    Compare two markets side by side
+    """
+    print("\n" + "="*90)
+    print(f"MARKET COMPARISON: {market1} vs {market2}")
+    print("="*90 + "\n")
+    
+    data1 = results_df[results_df['market'] == market1]
+    data2 = results_df[results_df['market'] == market2]
+    
+    if len(data1) == 0 or len(data2) == 0:
+        print("Insufficient data for comparison")
+        return
+    
+    comparison = pd.DataFrame({
+        'Metric': [
+            'Total Discussions',
+            'Avg Sentiment',
+            'Positive %',
+            'Negative %',
+            'Objection Rate %',
+            'Avg Context Length'
+        ],
+        market1: [
+            len(data1),
+            f"{data1['polarity'].mean():.3f}",
+            f"{(data1['sentiment'] == 'positive').sum() / len(data1) * 100:.1f}%",
+            f"{(data1['sentiment'] == 'negative').sum() / len(data1) * 100:.1f}%",
+            f"{data1['has_objection'].mean() * 100:.1f}%",
+            f"{data1['fifa_context_length'].mean():.0f}"
+        ],
+        market2: [
+            len(data2),
+            f"{data2['polarity'].mean():.3f}",
+            f"{(data2['sentiment'] == 'positive').sum() / len(data2) * 100:.1f}%",
+            f"{(data2['sentiment'] == 'negative').sum() / len(data2) * 100:.1f}%",
+            f"{data2['has_objection'].mean() * 100:.1f}%",
+            f"{data2['fifa_context_length'].mean():.0f}"
+        ]
+    })
+    
+    print(comparison.to_string(index=False))
+    print("\n" + "="*90 + "\n")
+
+"""
+# ============================================================================
+# COMPLETE USAGE GUIDE
+# ============================================================================
+
+import pandas as pd
+
+# Load your data
+df = pd.read_csv('your_fifa_data.csv')
+
+# RUN COMPLETE ANALYSIS (This does everything!)
+results_df, objections_df, strategy_df, incentive_df = run_complete_fifa_analysis(df)
+
+# The above function will:
+# 1. Clean and parse all transcripts
+# 2. Extract FIFA context (7-sentence window)
+# 3. Generate all visualizations
+# 4. Perform topic modeling
+# 5. Create detailed insights report
+# 6. Print executive summary
+
+# ============================================================================
+# ADDITIONAL ANALYSIS OPTIONS
+# ============================================================================
+
+# Get key quotes for your report
+export_key_quotes(results_df, objections_df, strategy_df, incentive_df, n=10)
+
+# Get insights for a specific market
+get_market_specific_insights(results_df, objections_df, strategy_df, 'United States')
+
+# Compare two markets
+compare_markets(results_df, 'United States', 'United Kingdom')
+
+# Access the data directly
+print(results_df['fifa_text_sample'].iloc[0])  # See actual FIFA context
+print(results_df.columns)  # See all available columns
+
+# Filter for specific insights
+high_objection_calls = results_df[results_df['has_objection'] == True]
+positive_incentive = incentive_df[incentive_df['sentiment'] == 'positive']
+rate_strategy_calls = strategy_df[strategy_df['rate_mentions'] > 0]
+
+# Export to CSV if needed (uncomment to use)
+# results_df.to_csv('fifa_analysis_results.csv', index=False)
+# objections_df.to_csv('objections_detail.csv', index=False)
+# strategy_df.to_csv('strategy_detail.csv', index=False)
+# incentive_df.to_csv('incentive_detail.csv', index=False)
+
+# ============================================================================
+# VISUALIZATION OPTIONS
+# ============================================================================
+
+# You can call individual visualizations:
+# create_executive_summary_charts(results_df, objections_df, strategy_df, incentive_df)
+# create_objections_chart(objections_df)
+# create_strategy_chart(strategy_df)
+# create_incentive_chart(incentive_df)
+# create_market_comparison_chart(results_df)
+
+# Perform topic modeling separately
+# topics, lda_model, vectorizer = perform_topic_modeling(results_df, n_topics=5)
+"""
+
 import pandas as pd
 import numpy as np
 import json
@@ -454,6 +798,364 @@ def create_strategy_chart(strategy_df):
     
     plt.tight_layout()
     plt.show()
+
+def create_incentive_chart(incentive_df):
+    """Incentive effectiveness visualization"""
+    if len(incentive_df) == 0:
+        print("No incentive discussions to visualize")
+        return
+    
+    fig, axes = plt.subplots(1, 2, figsize=(16, 6))
+    fig.suptitle('Availability Incentive Effectiveness', 
+                 fontsize=16, fontweight='bold', color=EXPEDIA_BLUE)
+    
+    # 1. Sentiment distribution
+    sentiment_counts = incentive_df['sentiment'].value_counts()
+    colors_sentiment = {'positive': EXPEDIA_YELLOW, 'neutral': '#87CEEB', 'negative': '#F08080'}
+    pie_colors = [colors_sentiment.get(s, '#999999') for s in sentiment_counts.index]
+    
+    axes[0].pie(sentiment_counts.values, labels=sentiment_counts.index,
+                autopct='%1.1f%%', colors=pie_colors, startangle=90,
+                textprops={'fontweight': 'bold'})
+    axes[0].set_title('Incentive Discussion Sentiment', fontweight='bold', pad=15)
+    
+    # 2. Top markets with incentive discussions
+    if incentive_df['market'].nunique() > 1:
+        market_incentive = incentive_df.groupby('market')['polarity'].agg(['mean', 'count'])
+        market_incentive = market_incentive[market_incentive['count'] >= 2].sort_values('mean', ascending=False).head(10)
+        
+        colors_bars = [EXPEDIA_YELLOW if x > 0 else '#F08080' for x in market_incentive['mean'].values]
+        axes[1].barh(range(len(market_incentive)), market_incentive['mean'].values, color=colors_bars)
+        axes[1].set_yticks(range(len(market_incentive)))
+        axes[1].set_yticklabels(market_incentive.index, fontsize=9)
+        axes[1].axvline(0, color='black', linestyle='-', linewidth=1)
+        axes[1].set_xlabel('Average Sentiment Score', fontweight='bold')
+        axes[1].set_title('Markets by Incentive Reception', fontweight='bold', pad=15)
+        axes[1].grid(axis='x', alpha=0.3)
+    
+    plt.tight_layout()
+    plt.show()
+
+def create_market_comparison_chart(results_df):
+    """Market-level comparative analysis"""
+    if results_df['market'].nunique() <= 1:
+        print("Insufficient market data for comparison")
+        return
+    
+    fig, axes = plt.subplots(2, 2, figsize=(16, 12))
+    fig.suptitle('Market Comparison Analysis', 
+                 fontsize=18, fontweight='bold', color=EXPEDIA_BLUE)
+    
+    # Get top 15 markets
+    top_markets = results_df['market'].value_counts().head(15).index
+    df_top = results_df[results_df['market'].isin(top_markets)]
+    
+    # 1. Volume by market
+    market_volume = df_top['market'].value_counts()
+    axes[0, 0].barh(range(len(market_volume)), market_volume.values, color=EXPEDIA_BLUE)
+    axes[0, 0].set_yticks(range(len(market_volume)))
+    axes[0, 0].set_yticklabels(market_volume.index, fontsize=9)
+    axes[0, 0].set_xlabel('Number of Calls', fontweight='bold')
+    axes[0, 0].set_title('Discussion Volume by Market', fontweight='bold', pad=15)
+    axes[0, 0].grid(axis='x', alpha=0.3)
+    
+    # 2. Average sentiment by market
+    market_sentiment = df_top.groupby('market')['polarity'].mean().sort_values(ascending=False)
+    colors_sent = [EXPEDIA_YELLOW if x > 0 else '#F08080' for x in market_sentiment.values]
+    axes[0, 1].barh(range(len(market_sentiment)), market_sentiment.values, color=colors_sent)
+    axes[0, 1].set_yticks(range(len(market_sentiment)))
+    axes[0, 1].set_yticklabels(market_sentiment.index, fontsize=9)
+    axes[0, 1].axvline(0, color='black', linestyle='-', linewidth=1)
+    axes[0, 1].set_xlabel('Average Sentiment Score', fontweight='bold')
+    axes[0, 1].set_title('Sentiment by Market', fontweight='bold', pad=15)
+    axes[0, 1].grid(axis='x', alpha=0.3)
+    
+    # 3. Theme intensity by market
+    theme_cols = ['availability', 'rates', 'demand', 'strategy']
+    market_themes = df_top.groupby('market')[theme_cols].sum()
+    market_themes_top = market_themes.sum(axis=1).sort_values(ascending=False).head(10)
+    
+    axes[1, 0].barh(range(len(market_themes_top)), market_themes_top.values, color=EXPEDIA_YELLOW)
+    axes[1, 0].set_yticks(range(len(market_themes_top)))
+    axes[1, 0].set_yticklabels(market_themes_top.index, fontsize=9)
+    axes[1, 0].set_xlabel('Total Theme Mentions', fontweight='bold')
+    axes[1, 0].set_title('Top Markets by Theme Intensity', fontweight='bold', pad=15)
+    axes[1, 0].grid(axis='x', alpha=0.3)
+    
+    # 4. Objection rate by market
+    market_obj_rate = df_top.groupby('market')['has_objection'].mean() * 100
+    market_obj_rate_sorted = market_obj_rate.sort_values(ascending=False).head(10)
+    
+    axes[1, 1].barh(range(len(market_obj_rate_sorted)), market_obj_rate_sorted.values, color='#F08080')
+    axes[1, 1].set_yticks(range(len(market_obj_rate_sorted)))
+    axes[1, 1].set_yticklabels(market_obj_rate_sorted.index, fontsize=9)
+    axes[1, 1].set_xlabel('Objection Rate (%)', fontweight='bold')
+    axes[1, 1].set_title('Markets with Highest Objection Rates', fontweight='bold', pad=15)
+    axes[1, 1].grid(axis='x', alpha=0.3)
+    
+    plt.tight_layout()
+    plt.show()
+
+def perform_topic_modeling(results_df, n_topics=5):
+    """
+    Perform LDA topic modeling on FIFA contexts
+    """
+    if len(results_df) < 10:
+        print(f"Need at least 10 documents for topic modeling, have {len(results_df)}")
+        return None
+    
+    print(f"\nPerforming topic modeling with {n_topics} topics...")
+    
+    # Use full FIFA context
+    texts = results_df['full_fifa_context'].tolist()
+    
+    # Vectorize
+    stop_words = list(stopwords.words('english'))
+    stop_words.extend(['fifa', 'world', 'cup', 'worldcup', '2026'])  # Remove these from topics
+    
+    vectorizer = CountVectorizer(
+        max_features=1000,
+        stop_words=stop_words,
+        min_df=2,
+        max_df=0.8,
+        ngram_range=(1, 2)
+    )
+    
+    doc_term_matrix = vectorizer.fit_transform(texts)
+    
+    # LDA
+    lda = LatentDirichletAllocation(
+        n_components=n_topics,
+        random_state=42,
+        max_iter=20
+    )
+    
+    lda.fit(doc_term_matrix)
+    
+    # Get top words for each topic
+    feature_names = vectorizer.get_feature_names_out()
+    topics = []
+    
+    print("\n" + "="*80)
+    print("DISCOVERED TOPICS FROM FIFA DISCUSSIONS")
+    print("="*80 + "\n")
+    
+    for topic_idx, topic in enumerate(lda.components_):
+        top_words_idx = topic.argsort()[-10:][::-1]
+        top_words = [feature_names[i] for i in top_words_idx]
+        topics.append({
+            'topic_id': topic_idx,
+            'top_words': top_words
+        })
+        
+        print(f"Topic {topic_idx + 1}: {', '.join(top_words[:7])}")
+    
+    print("\n" + "="*80 + "\n")
+    
+    # Assign dominant topic to each document
+    doc_topics = lda.transform(doc_term_matrix)
+    results_df['dominant_topic'] = doc_topics.argmax(axis=1)
+    
+    # Visualize topic distribution
+    fig, axes = plt.subplots(1, 2, figsize=(16, 6))
+    fig.suptitle('Topic Modeling Results', fontsize=16, fontweight='bold', color=EXPEDIA_BLUE)
+    
+    # Topic distribution
+    topic_counts = results_df['dominant_topic'].value_counts().sort_index()
+    axes[0].bar(range(len(topic_counts)), topic_counts.values, color=EXPEDIA_PALETTE[:len(topic_counts)])
+    axes[0].set_xticks(range(len(topic_counts)))
+    axes[0].set_xticklabels([f'Topic {i+1}' for i in range(len(topic_counts))])
+    axes[0].set_ylabel('Number of Discussions', fontweight='bold')
+    axes[0].set_title('Topic Distribution Across Discussions', fontweight='bold', pad=15)
+    axes[0].grid(axis='y', alpha=0.3)
+    
+    # Topic by sentiment
+    topic_sentiment = results_df.groupby(['dominant_topic', 'sentiment']).size().unstack(fill_value=0)
+    topic_sentiment.plot(kind='bar', stacked=True, ax=axes[1],
+                         color={'positive': EXPEDIA_YELLOW, 'neutral': '#87CEEB', 'negative': '#F08080'})
+    axes[1].set_xlabel('Topic', fontweight='bold')
+    axes[1].set_ylabel('Number of Discussions', fontweight='bold')
+    axes[1].set_title('Sentiment by Topic', fontweight='bold', pad=15)
+    axes[1].set_xticklabels([f'Topic {i+1}' for i in range(len(topic_sentiment))], rotation=0)
+    axes[1].legend(title='Sentiment')
+    axes[1].grid(axis='y', alpha=0.3)
+    
+    plt.tight_layout()
+    plt.show()
+    
+    return topics, lda, vectorizer
+
+def generate_detailed_insights_report(results_df, objections_df, strategy_df, incentive_df):
+    """
+    Generate comprehensive text report with insights
+    """
+    print("\n" + "="*90)
+    print("DETAILED INSIGHTS REPORT")
+    print("="*90 + "\n")
+    
+    # Section 1: Objections Analysis
+    print("🚫 OBJECTIONS & PUSHBACKS ANALYSIS")
+    print("-"*90)
+    if len(objections_df) > 0:
+        print(f"Total objection instances: {len(objections_df)}")
+        print(f"Calls with objections: {objections_df['call_id'].nunique()}")
+        print(f"Objection rate: {objections_df['call_id'].nunique() / len(results_df) * 100:.1f}%\n")
+        
+        print("Top 5 objection types:")
+        for i, (phrase, count) in enumerate(objections_df['objection_phrase'].value_counts().head(5).items(), 1):
+            print(f"  {i}. '{phrase}': {count} mentions")
+        
+        if objections_df['market'].nunique() > 1:
+            print(f"\nTop 3 markets by objection frequency:")
+            for i, (market, count) in enumerate(objections_df['market'].value_counts().head(3).items(), 1):
+                print(f"  {i}. {market}: {count} objections")
+        
+        print("\nSample objection contexts:")
+        for i, row in objections_df.head(3).iterrows():
+            print(f"\n  Example {i+1} - '{row['objection_phrase']}' from {row['market']}:")
+            print(f"  \"{row['objection_context'][:250]}...\"")
+    else:
+        print("No objections detected in dataset")
+    
+    # Section 2: Strategy Analysis
+    print("\n\n📈 RATE & AVAILABILITY STRATEGY ANALYSIS")
+    print("-"*90)
+    if len(strategy_df) > 0:
+        print(f"Total calls with strategy discussions: {len(strategy_df)}")
+        print(f"Total rate strategy mentions: {strategy_df['rate_mentions'].sum()}")
+        print(f"Total availability strategy mentions: {strategy_df['availability_mentions'].sum()}")
+        print(f"Discussions with reasoning: {(strategy_df['reasoning_mentions'] > 0).sum()}\n")
+        
+        print("Sample rate strategy contexts:")
+        rate_samples = strategy_df[strategy_df['sample_rate_context'] != ''].head(2)
+        for i, (idx, row) in enumerate(rate_samples.iterrows(), 1):
+            print(f"\n  Example {i} - {row['market']}:")
+            print(f"  \"{row['sample_rate_context'][:300]}...\"")
+        
+        print("\n\nSample availability strategy contexts:")
+        avail_samples = strategy_df[strategy_df['sample_avail_context'] != ''].head(2)
+        for i, (idx, row) in enumerate(avail_samples.iterrows(), 1):
+            print(f"\n  Example {i} - {row['market']}:")
+            print(f"  \"{row['sample_avail_context'][:300]}...\"")
+    else:
+        print("No strategy discussions detected")
+    
+    # Section 3: Incentive Analysis
+    print("\n\n💰 AVAILABILITY INCENTIVE ANALYSIS")
+    print("-"*90)
+    if len(incentive_df) > 0:
+        print(f"Total incentive discussions: {len(incentive_df)}")
+        print(f"Calls with incentive mentions: {incentive_df['call_id'].nunique()}\n")
+        
+        print("Sentiment breakdown:")
+        for sentiment, count in incentive_df['sentiment'].value_counts().items():
+            pct = count / len(incentive_df) * 100
+            print(f"  • {sentiment.title()}: {count} ({pct:.1f}%)")
+        
+        print(f"\nAverage sentiment polarity: {incentive_df['polarity'].mean():.3f} (-1 to +1)")
+        
+        print("\n\nSample positive incentive reactions:")
+        positive_samples = incentive_df[incentive_df['sentiment'] == 'positive'].head(2)
+        for i, (idx, row) in enumerate(positive_samples.iterrows(), 1):
+            print(f"\n  Example {i} - {row['market']}:")
+            print(f"  \"{row['context'][:250]}...\"")
+        
+        if len(incentive_df[incentive_df['sentiment'] == 'negative']) > 0:
+            print("\n\nSample negative incentive reactions:")
+            negative_samples = incentive_df[incentive_df['sentiment'] == 'negative'].head(2)
+            for i, (idx, row) in enumerate(negative_samples.iterrows(), 1):
+                print(f"\n  Example {i} - {row['market']}:")
+                print(f"  \"{row['context'][:250]}...\"")
+    else:
+        print("No incentive discussions detected")
+    
+    # Section 4: Market Insights
+    print("\n\n🌍 MARKET-LEVEL INSIGHTS")
+    print("-"*90)
+    if results_df['market'].nunique() > 1:
+        print(f"Total markets: {results_df['market'].nunique()}\n")
+        
+        print("Top 5 markets by volume:")
+        for i, (market, count) in enumerate(results_df['market'].value_counts().head(5).items(), 1):
+            avg_sentiment = results_df[results_df['market'] == market]['polarity'].mean()
+            obj_rate = results_df[results_df['market'] == market]['has_objection'].mean() * 100
+            print(f"  {i}. {market}: {count} calls | Sentiment: {avg_sentiment:.3f} | Objection rate: {obj_rate:.1f}%")
+        
+        print("\n\nMost positive markets:")
+        for i, (market, sentiment) in enumerate(results_df.groupby('market')['polarity'].mean().nlargest(3).items(), 1):
+            volume = len(results_df[results_df['market'] == market])
+            print(f"  {i}. {market}: {sentiment:.3f} ({volume} calls)")
+        
+        print("\n\nMarkets with highest objection rates:")
+        for i, (market, rate) in enumerate((results_df.groupby('market')['has_objection'].mean() * 100).nlargest(3).items(), 1):
+            volume = len(results_df[results_df['market'] == market])
+            print(f"  {i}. {market}: {rate:.1f}% ({volume} calls)")
+    
+    # Section 5: Recommendations
+    print("\n\n💡 KEY RECOMMENDATIONS")
+    print("-"*90)
+    
+    recommendations = []
+    
+    # Based on objection analysis
+    if len(objections_df) > 0:
+        objection_rate = objections_df['call_id'].nunique() / len(results_df) * 100
+        top_objection = objections_df['objection_phrase'].value_counts().index[0]
+        
+        if objection_rate > 25:
+            recommendations.append(
+                f"1. HIGH OBJECTION RATE ({objection_rate:.1f}%)\n"
+                f"   Top concern: '{top_objection}'\n"
+                f"   → Develop targeted enablement materials addressing this objection\n"
+                f"   → Train market managers on proactive objection handling\n"
+                f"   → Create FAQ document for partners"
+            )
+    
+    # Based on strategy analysis
+    if len(strategy_df) > 0:
+        reasoning_rate = (strategy_df['reasoning_mentions'] > 0).sum() / len(strategy_df) * 100
+        if reasoning_rate < 40:
+            recommendations.append(
+                f"\n2. LIMITED STRATEGIC REASONING ({reasoning_rate:.1f}% include reasoning)\n"
+                f"   → Train MMs to ask deeper 'why' questions\n"
+                f"   → Develop conversation frameworks for strategic discussions\n"
+                f"   → Share partner success stories with detailed reasoning"
+            )
+    
+    # Based on incentive analysis
+    if len(incentive_df) > 0:
+        positive_rate = (incentive_df['sentiment'] == 'positive').sum() / len(incentive_df) * 100
+        negative_rate = (incentive_df['sentiment'] == 'negative').sum() / len(incentive_df) * 100
+        
+        if positive_rate > negative_rate:
+            recommendations.append(
+                f"\n3. INCENTIVE PROGRAM SHOWING PROMISE ({positive_rate:.1f}% positive)\n"
+                f"   → Scale incentive offering to more partners\n"
+                f"   → Identify and replicate successful pitch patterns\n"
+                f"   → Focus on markets with highest positive reception"
+            )
+        else:
+            recommendations.append(
+                f"\n3. INCENTIVE PROGRAM NEEDS REFINEMENT ({negative_rate:.1f}% negative)\n"
+                f"   → Review incentive structure and partner feedback\n"
+                f"   → Test different value propositions\n"
+                f"   → Consider market-specific incentive customization"
+            )
+    
+    # Based on sentiment
+    negative_sentiment_rate = (results_df['sentiment'] == 'negative').sum() / len(results_df) * 100
+    if negative_sentiment_rate > 30:
+        recommendations.append(
+            f"\n4. HIGH NEGATIVE SENTIMENT ({negative_sentiment_rate:.1f}%)\n"
+            f"   → Investigate root causes of partner concerns\n"
+            f"   → Improve value proposition communication\n"
+            f"   → Consider early engagement strategies"
+        )
+    
+    for rec in recommendations:
+        print(rec)
+    
+    print("\n" + "="*90 + "\n")
 
 # ============================================================================
 # MASTER EXECUTION FUNCTION
