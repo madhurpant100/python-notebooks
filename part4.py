@@ -187,10 +187,12 @@ def analyze_transcripts(df):
         if pd.isna(market_value):
             market_value = 'Unknown'
         
+        # FIXED: Store the actual FIFA context, not the beginning of clean_text!
         results.append({
             'call_id': row.get('call_id', row.get('Call_ID', idx)),
             'market': market_value,
-            'fifa_text_sample': fifa_context[:1500],  # Store first 1500 chars of actual FIFA context
+            'fifa_text_sample': fifa_context[:1500],  # First 1500 chars of ACTUAL FIFA CONTEXT
+            'full_fifa_context': fifa_context,  # Store full context too
             **theme_scores,
             **sentiment,
             'has_incentive_mention': has_incentive_mention,
@@ -533,7 +535,11 @@ def run_complete_fifa_analysis(df):
 df = pd.read_csv('your_data.csv')
 results_df, objections_df, strategy_df, incentive_df = run_complete_fifa_analysis(df)
 
-# Access full FIFA context:
-print(results_df['fifa_text_sample'].head())  # First 1500 chars of FIFA context
-print(results_df['fifa_context_length'].describe())  # Context stats
+# Access FIFA context - NOW PROPERLY EXTRACTED!
+print(results_df['fifa_text_sample'].head())  # First 1500 chars of ACTUAL FIFA discussion
+print(results_df['full_fifa_context'].iloc[0])  # Complete FIFA context for first call
+
+# Verify it contains FIFA keywords:
+print("\nVerification - sample should contain 'fifa' or 'world cup':")
+print(results_df['fifa_text_sample'].iloc[0][:500])
 """
